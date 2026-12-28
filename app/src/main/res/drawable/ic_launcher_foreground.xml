@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Flaneur signature vertical trunk + two calm rounded branch elbows -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,31 L39,71 Q39,77 45,77 L68,77"
+        android:strokeWidth="4.5"
+        android:strokeColor="#6EE7B7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,47 Q39,53 45,53 L62,53"
+        android:strokeWidth="4.5"
+        android:strokeColor="#F2F4F7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#6EE7B7"
+        android:pathData="M39,26m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+</vector>
