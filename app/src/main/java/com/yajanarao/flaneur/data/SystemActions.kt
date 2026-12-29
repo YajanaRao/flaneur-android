@@ -5,7 +5,6 @@ import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,7 +21,6 @@ import androidx.core.content.ContextCompat
 object SystemActions {
     fun getPermissionStatus(context: Context): PermissionStatus = PermissionStatus(
         isDefaultHome = isDefaultHome(context),
-        hasNotificationAccess = isNotificationListenerEnabled(context),
         hasDndAccess = isDndAccessGranted(context),
         hasUsageAccess = hasUsageAccess(context),
         hasContactsPermission = hasContactsPermission(context),
@@ -32,16 +30,6 @@ object SystemActions {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val resolved = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
         return resolved?.activityInfo?.packageName == context.packageName
-    }
-
-    fun isNotificationListenerEnabled(context: Context): Boolean {
-        val flat = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_notification_listeners",
-        ) ?: return false
-        val target = ComponentName(context, FlaneurNotificationListener::class.java).flattenToString()
-        val shortTarget = ComponentName(context, FlaneurNotificationListener::class.java).flattenToShortString()
-        return flat.split(':').any { it.equals(target, ignoreCase = true) || it.equals(shortTarget, ignoreCase = true) }
     }
 
     fun isDndAccessGranted(context: Context): Boolean {
@@ -92,10 +80,6 @@ object SystemActions {
 
     fun openDefaultHomeSettings(context: Context) {
         startActivitySafely(context, Intent(Settings.ACTION_HOME_SETTINGS))
-    }
-
-    fun openNotificationListenerSettings(context: Context) {
-        startActivitySafely(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
     fun openDndSettings(context: Context) {
@@ -152,7 +136,7 @@ object SystemActions {
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
-    private fun startActivitySafely(context: Context, intent: Intent): Boolean {
+    fun startActivitySafely(context: Context, intent: Intent): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             context.startActivity(intent)

@@ -1,9 +1,11 @@
 package com.yajanarao.flaneur.data
 
 import android.content.Context
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
 import android.graphics.drawable.Drawable
+import android.graphics.Rect
 import android.os.Process
 import android.os.UserHandle
 import androidx.compose.ui.graphics.ImageBitmap
@@ -11,6 +13,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap
 class AppRepository(
     private val context: Context,
     private val scope: CoroutineScope,
+    private val pinnedPackages: () -> List<String>,
 ) {
     private val launcherApps: LauncherApps =
         context.getSystemService(LauncherApps::class.java)
@@ -85,21 +90,29 @@ class AppRepository(
         }
     }
 
-    init {
-        runCatching { launcherApps.registerCallback(callback) }
+    private val observingChanges = runCatching { launcherApps.registerCallback(callback) }.isSuccess
+    private var lastHomeRole: Boolean? = null
+    private var refreshJob: Job? = null
+
+    fun onResume(isDefaultHome: Boolean) {
+        if (!observingChanges || lastHomeRole != isDefaultHome || (_apps.value.isEmpty() && refreshJob?.isActive != true)) {
+            lastHomeRole = isDefaultHome
+            refreshAsync()
+        }
     }
 
     fun unregister() {
         runCatching { launcherApps.unregisterCallback(callback) }
     }
 
-    fun refreshAsync() {
-        scope.launch {
+    private fun refreshAsync() {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
             refresh()
         }
     }
 
-    suspend fun refresh() = withContext(Dispatchers.IO) {
+    private suspend fun refresh() = withContext(Dispatchers.IO) {
         val activities = runCatching {
             launcherApps.getActivityList(null, myUser)
         }.getOrDefault(emptyList())
@@ -108,15 +121,10 @@ class AppRepository(
             launcherApps.hasShortcutHostPermission()
         }.getOrDefault(false)
 
-        val seenPackages = HashSet<String>(activities.size)
-        val loaded = ArrayList<InstalledApp>(activities.size)
-
-        for (info in activities) {
+        val seenPackages = HashSet<String>()
+        fun load(info: LauncherActivityInfo, label: String): InstalledApp {
             val component = info.componentName
             val pkg = component.packageName
-            if (pkg == selfPackage) continue
-
-            val label = info.label?.toString()?.trim().orEmpty().ifEmpty { pkg }
             val cacheKey = component.flattenToShortString()
             val icon = iconCache[cacheKey] ?: runCatching {
                 val drawable = info.getBadgedIcon(0)
@@ -130,21 +138,40 @@ class AppRepository(
                 emptyList()
             }
 
-            loaded.add(
-                InstalledApp(
-                    packageName = pkg,
-                    activityName = component.className,
-                    label = label,
-                    componentName = component,
-                    userHandle = info.user,
-                    icon = icon,
-                    shortcuts = shortcuts,
-                )
-            )
+            return InstalledApp(pkg, component.className, label, component, info.user, icon, shortcuts)
         }
 
-        loaded.sortBy { it.label.lowercase() }
-        _apps.value = loaded
+        val cold = _apps.value.isEmpty()
+        val pins = if (cold) pinnedPackages().toSet() else emptySet()
+        val indexed = activities.filterNot { it.componentName.packageName == selfPackage }.map { info ->
+            ensureActive()
+            val pkg = info.componentName.packageName
+            val label = runCatching { info.label?.toString()?.trim() }.getOrNull().orEmpty().ifEmpty { pkg }
+            info to label
+        }
+        val loaded = indexed.map { (info, label) ->
+            ensureActive()
+            val component = info.componentName
+            if (!cold || component.packageName in pins) load(info, label)
+            else InstalledApp(
+                packageName = component.packageName,
+                activityName = component.className,
+                label = label,
+                componentName = component,
+                userHandle = info.user,
+                icon = null,
+            )
+        }
+        ensureActive()
+        _apps.value = loaded.sortedBy { it.label.lowercase() }
+        if (cold) {
+            val complete = indexed.mapIndexed { index, (info, label) ->
+                ensureActive()
+                if (info.componentName.packageName in pins) loaded[index] else load(info, label)
+            }
+            ensureActive()
+            _apps.value = complete.sortedBy { it.label.lowercase() }
+        }
     }
 
     private fun loadShortcutsForPackage(packageName: String, user: UserHandle): List<AppShortcut> {
@@ -185,9 +212,9 @@ class AppRepository(
         }
     }
 
-    fun launchApp(app: InstalledApp): Boolean {
+    fun launchApp(app: InstalledApp, sourceBounds: Rect?): Boolean {
         val started = runCatching {
-            launcherApps.startMainActivity(app.componentName, app.userHandle, null, null)
+            launcherApps.startMainActivity(app.componentName, app.userHandle, sourceBounds, null)
             true
         }.getOrDefault(false)
         if (started) return true
@@ -196,6 +223,7 @@ class AppRepository(
             val intent = context.packageManager.getLaunchIntentForPackage(app.packageName)
                 ?: return false
             intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            intent.sourceBounds = sourceBounds
             context.startActivity(intent)
             true
         }.getOrDefault(false)

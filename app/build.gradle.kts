@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val releaseVersion = providers.gradleProperty("releaseVersion").getOrElse("1.0.0")
+val releaseVersion = providers.gradleProperty("releaseVersion").getOrElse("1.1.0")
 require(Regex("""[1-9]\d{0,2}\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})""").matches(releaseVersion))
 val androidVersion = releaseVersion.split('.').fold(0) { code, part -> code * 1000 + part.toInt() }
 

@@ -1,6 +1,7 @@
 package com.yajanarao.flaneur.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,11 +22,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +42,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -56,9 +60,11 @@ import androidx.compose.ui.unit.sp
 import com.yajanarao.flaneur.data.AppShortcut
 import com.yajanarao.flaneur.data.ContactEntry
 import com.yajanarao.flaneur.data.InstalledApp
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun SearchOverlay(
+    motion: SearchMotion,
     state: LauncherUiState,
     onQueryChange: (String) -> Unit,
     onAcceptGhost: () -> String,
@@ -72,6 +78,8 @@ fun SearchOverlay(
 ) {
     val colors = LocalFlaneurColors.current
     val focusRequester = remember { FocusRequester() }
+    val results = rememberLazyListState()
+    val focus = LocalFocusManager.current
 
     var fieldValue by remember {
         mutableStateOf(
@@ -83,6 +91,7 @@ fun SearchOverlay(
     }
 
     LaunchedEffect(state.searchQuery) {
+        results.requestScrollToItem(0)
         if (fieldValue.text != state.searchQuery) {
             fieldValue = TextFieldValue(
                 text = state.searchQuery,
@@ -91,57 +100,43 @@ fun SearchOverlay(
         }
     }
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    LaunchedEffect(state.searchOpen) {
+        if (state.searchOpen) focusRequester.requestFocus() else focus.clearFocus()
     }
 
-    BackHandler(onBack = onClose)
+    PredictiveBackHandler(enabled = state.searchOpen) { events ->
+        try {
+            events.collect { motion.track(1f - it.progress) }
+            onClose()
+        } catch (cancel: CancellationException) {
+            motion.settle(true)
+            throw cancel
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.bg)
+            .graphicsLayer {
+                alpha = motion.progress
+                translationY = (1f - motion.progress) * 32.dp.toPx()
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding(),
+            .imePadding()
+            .searchSwipe(motion, closing = true, onCommit = onClose)
+            .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
     ) {
-        // Minimal top bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "#1 sits closest to your thumb",
-                color = colors.muted,
-                fontSize = 12.sp,
-            )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceRecessed)
-                    .clickable(onClick = onClose)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = "Done",
-                    color = colors.text,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-        }
-
         // Bottom-up results: reverseLayout = true puts index 0 (#1) right above the search bar!
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
+            state = results,
+            userScrollEnabled = results.canScrollForward || results.canScrollBackward,
             reverseLayout = true,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom),
         ) {
             itemsIndexed(
                 items = state.searchHits,
@@ -159,40 +154,16 @@ fun SearchOverlay(
                 )
             }
 
-            if (state.searchQuery.isBlank() && state.searchHits.isNotEmpty()) {
-                item(key = "header:recents") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "RECENT APPS",
-                            color = colors.muted.copy(alpha = 0.7f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
-                        )
-                        Text(
-                            text = "most recent at bottom",
-                            color = colors.muted.copy(alpha = 0.6f),
-                            fontSize = 10.5.sp,
-                        )
-                    }
-                }
-            }
         }
-
-        HorizontalDivider(thickness = 1.dp, color = colors.rule)
 
         // Bottom search input anchored above IME with inline GhostText + Accept → chip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.surfaceSolid)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(colors.surfaceSolid.copy(alpha = 0.88f))
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -205,16 +176,14 @@ fun SearchOverlay(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceRecessed)
+                    .height(52.dp)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (fieldValue.text.isEmpty()) {
                     Text(
-                        text = "Type person, app, URL, or math…",
-                        color = colors.placeholder,
+                        text = "Search apps, people, actions…",
+                        color = colors.muted,
                         fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -324,7 +293,7 @@ private fun SearchHitRow(
     val colors = LocalFlaneurColors.current
     val rowBg = if (isTopHit) colors.row else Color.Transparent
     val rowShape = RoundedCornerShape(12.dp)
-    val titleStyle = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+    val titleStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Normal)
     val subStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
 
     when (hit) {
@@ -471,12 +440,6 @@ private fun SearchHitRow(
                                 style = titleStyle,
                                 color = colors.text,
                             )
-                            Text(
-                                text = "App · ${hit.app.shortcuts.size} actions",
-                                style = subStyle,
-                                color = colors.muted,
-                                maxLines = 1,
-                            )
                         }
                     }
                 }
@@ -484,7 +447,6 @@ private fun SearchHitRow(
                     val count = minOf(hit.app.shortcuts.size, 4)
                     TrunkChildRow(
                         title = sc.displayLabel,
-                        meta = "shortcut",
                         icon = sc.icon,
                         glyph = "›",
                         isLast = idx == count - 1,
@@ -590,12 +552,6 @@ private fun SearchHitRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = if (hit.ageLabel.isNotEmpty()) "Recent app" else "App",
-                        style = subStyle,
-                        color = colors.muted,
-                        maxLines = 1,
-                    )
                 }
                 if (hit.ageLabel.isNotEmpty()) {
                     Spacer(Modifier.width(4.dp))
@@ -627,7 +583,6 @@ private fun SearchHitRow(
                         style = titleStyle,
                         color = colors.text,
                     )
-                    Text(text = "App", style = subStyle, color = colors.muted, maxLines = 1)
                 }
             }
         }

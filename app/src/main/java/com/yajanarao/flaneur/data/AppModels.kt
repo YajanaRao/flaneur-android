@@ -1,10 +1,10 @@
 package com.yajanarao.flaneur.data
 
-import android.app.PendingIntent
 import android.content.ComponentName
 import android.os.UserHandle
 import androidx.compose.ui.graphics.ImageBitmap
-import com.yajanarao.flaneur.core.OtpMatch
+import com.yajanarao.flaneur.core.FieldRole
+import com.yajanarao.flaneur.core.SearchField
 
 data class AppShortcut(
     val id: String,
@@ -28,23 +28,13 @@ data class InstalledApp(
     val icon: ImageBitmap?,
     val shortcuts: List<AppShortcut> = emptyList(),
 ) {
+    val searchFields = listOf(SearchField(FieldRole.TITLE, label), SearchField(FieldRole.EXTRA, packageName))
     val firstLetter: String
         get() {
             val ch = label.trim().firstOrNull()?.uppercaseChar() ?: '#'
             return if (ch in 'A'..'Z') ch.toString() else "#"
         }
 }
-
-data class LiveNotification(
-    val key: String,
-    val packageName: String,
-    val appLabel: String,
-    val title: String,
-    val text: String,
-    val postTimeMillis: Long,
-    val contentIntent: PendingIntent?,
-    val otpMatch: OtpMatch?,
-)
 
 data class RecentAppEntry(
     val packageName: String,
@@ -57,7 +47,9 @@ data class ContactEntry(
     val phone: String,
     val digitsOnly: String,
     val initials: String,
-)
+) {
+    val searchFields = listOf(SearchField(FieldRole.TITLE, name), SearchField(FieldRole.SUBTITLE, phone))
+}
 
 data class PinnedQuickShortcut(
     val packageName: String,
@@ -72,7 +64,6 @@ data class RecentUrlEntry(
 
 data class PermissionStatus(
     val isDefaultHome: Boolean = false,
-    val hasNotificationAccess: Boolean = false,
     val hasDndAccess: Boolean = false,
     val hasUsageAccess: Boolean = false,
     val hasContactsPermission: Boolean = false,

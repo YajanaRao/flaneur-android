@@ -1,8 +1,16 @@
 package com.yajanarao.flaneur.ui
 
+import android.graphics.Rect
+import android.app.AlarmManager
+import android.content.Intent
+import android.os.BatteryManager
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -14,18 +22,14 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,59 +37,77 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yajanarao.flaneur.R
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.yajanarao.flaneur.data.AppShortcut
 import com.yajanarao.flaneur.data.InstalledApp
-import com.yajanarao.flaneur.data.LiveNotification
+import com.yajanarao.flaneur.data.SystemActions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
 fun HomeScreen(
+    motion: SearchMotion,
+    onPreviewSearch: () -> Unit,
+    onWidgets: (Boolean) -> Unit,
+    onEditWidgets: (Boolean) -> Unit,
+    onOpenApps: () -> Unit,
+    onCloseApps: () -> Unit,
     updateTag: String?,
     onUpdate: () -> Unit,
     state: LauncherUiState,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleDnd: () -> Unit,
-    onOtpTap: (LiveNotification) -> Unit,
-    onNotificationTap: (LiveNotification) -> Unit,
-    onLaunchApp: (InstalledApp) -> Unit,
+    onLaunchApp: (InstalledApp, Rect?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onLaunchShortcut: (InstalledApp, AppShortcut) -> Unit,
     onPinShortcut: (InstalledApp, AppShortcut) -> Unit,
@@ -97,12 +119,19 @@ fun HomeScreen(
     onQuickSlotLongPress: () -> Unit,
     onCameraTap: () -> Unit,
 ) {
-    val colors = LocalFlaneurColors.current
-
+    PredictiveBackHandler(enabled = state.searchOpen && !state.typing) { events ->
+        try {
+            events.collect { motion.track(1f - it.progress) }
+            onCloseApps()
+        } catch (cancel: CancellationException) {
+            motion.settle(true)
+            throw cancel
+        }
+    }
     BackHandler(
         enabled = state.activeScrubLetter != null ||
             state.expandedAnchorPackage != null ||
-            state.permissionStatus.isDefaultHome,
+            (!state.searchOpen && state.permissionStatus.isDefaultHome),
     ) {
         when {
             state.activeScrubLetter != null -> onScrubLetter(null)
@@ -111,45 +140,87 @@ fun HomeScreen(
         }
     }
 
+    val hidden by remember { derivedStateOf { motion.progress >= 1f } }
+    val preview by remember { derivedStateOf { motion.progress > 0f } }
+    val feedback = LocalHapticFeedback.current
+    val settings = {
+        feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        onOpenSettings()
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to colors.wallpaperTop,
-                            0.56f to colors.wallpaperMid,
-                            1.0f to colors.wallpaperBottom,
-                        ),
-                        center = Offset(size.width * 0.42f, 0f),
-                        radius = maxOf(size.width, size.height) * 0.92f,
-                    )
-                )
+            .layout { measurable, constraints ->
+                // Keep Home composed, but skip layout, drawing and touches behind Search.
+                if (state.searchOpen && hidden) {
+                    layout(constraints.maxWidth, constraints.maxHeight) {}
+                } else {
+                    val home = measurable.measure(constraints)
+                    layout(home.width, home.height) { home.place(0, 0) }
+                }
+            }
+            .graphicsLayer {
+                alpha = (1f - motion.progress * 1.5f).coerceAtLeast(0f)
+                translationY = -motion.progress * 32.dp.toPx()
             }
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .then(if (state.widgetsOpen || state.editingWidgets) Modifier else Modifier.searchSwipe(
+                motion, closing = false, onStart = onPreviewSearch, onLongSwipe = onOpenSearch, onCommit = onOpenApps,
+            )),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            CalmTopHeader(
-                onPullDownSearch = onOpenSearch,
-                onLongPressSettings = onOpenSettings,
+            WidgetPage(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                picking = state.widgetsOpen,
+                onPicking = onWidgets,
+                editing = state.editingWidgets,
+                onEditing = onEditWidgets,
+                onLongPress = settings,
+                dashboardCard = { edit -> DashboardActions(edit) },
+                header = {
+                    CalmTopHeader(onLongPressSettings = settings)
+                    if (updateTag != null) {
+                        Text(
+                            text = "↑  Flaneur $updateTag available  ·  Update",
+                            color = LocalFlaneurColors.current.accent,
+                            modifier = Modifier.fillMaxWidth().clickable(onClick = onUpdate).padding(14.dp),
+                        )
+                    }
+                },
             )
+            if (!state.widgetsOpen && !state.editingWidgets) {
+                QuickActionStrip(
+                    quickSlot = state.quickSlot,
+                    isDndActive = state.isDndActive,
+                    onQuickSlotTap = onQuickSlotTap,
+                    onQuickSlotLongPress = onQuickSlotLongPress,
+                    onDndTap = onToggleDnd,
+                    onCameraTap = onCameraTap,
+                )
+                BottomSearchPill(onClick = onOpenSearch)
+            }
+        }
+    }
 
-            // Main bottom-weighted thumb zone + right-edge A-Z scrub rail
+    if ((state.searchOpen || preview) && !state.typing) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .graphicsLayer {
+                    alpha = motion.progress
+                    translationY = (1f - motion.progress) * 144.dp.toPx()
+                }
+                .searchSwipe(motion, closing = true, onCommit = onCloseApps),
+        ) {
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                ThumbZone(
+                AppDrawer(
+                    motion = motion,
+                    onClose = onCloseApps,
                     state = state,
-                    onOpenSettings = onOpenSettings,
-                    updateTag = updateTag,
-                    onUpdate = onUpdate,
-                    onToggleDnd = onToggleDnd,
-                    onOtpTap = onOtpTap,
-                    onNotificationTap = onNotificationTap,
                     onLaunchApp = onLaunchApp,
                     onToggleExpand = onToggleExpand,
                     onLaunchShortcut = onLaunchShortcut,
@@ -176,7 +247,7 @@ fun HomeScreen(
                         apps = appsForLetter(activeLetter),
                         onAppClick = { app ->
                             onScrubLetter(null)
-                            onLaunchApp(app)
+                            onLaunchApp(app, null)
                         },
                         onAppLongPress = { app ->
                             onScrubLetter(null)
@@ -190,15 +261,6 @@ fun HomeScreen(
                 }
             }
 
-            QuickActionStrip(
-                quickSlot = state.quickSlot,
-                isDndActive = state.isDndActive,
-                onQuickSlotTap = onQuickSlotTap,
-                onQuickSlotLongPress = onQuickSlotLongPress,
-                onDndTap = onToggleDnd,
-                onCameraTap = onCameraTap,
-            )
-
             BottomSearchPill(onClick = onOpenSearch)
         }
     }
@@ -206,19 +268,16 @@ fun HomeScreen(
 
 @Composable
 private fun CalmTopHeader(
-    onPullDownSearch: () -> Unit,
     onLongPressSettings: () -> Unit,
 ) {
     val colors = LocalFlaneurColors.current
     val context = LocalContext.current
-    val density = LocalDensity.current
-    val pullThresholdPx = with(density) { 36.dp.toPx() }
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             nowMillis = System.currentTimeMillis()
-            val remainder = 1000L - (nowMillis % 1000L)
+            val remainder = 60_000L - (nowMillis % 60_000L)
             delay(remainder.coerceAtLeast(250L))
         }
     }
@@ -240,25 +299,6 @@ private fun CalmTopHeader(
             .pointerInput(Unit) {
                 detectTapGestures(onLongPress = { onLongPressSettings() })
             }
-            .pointerInput(pullThresholdPx) {
-                var accumulated = 0f
-                var triggered = false
-                detectVerticalDragGestures(
-                    onDragStart = {
-                        accumulated = 0f
-                        triggered = false
-                    },
-                    onVerticalDrag = { _, dragAmount ->
-                        if (dragAmount > 0f && !triggered) {
-                            accumulated += dragAmount
-                            if (accumulated >= pullThresholdPx) {
-                                triggered = true
-                                onPullDownSearch()
-                            }
-                        }
-                    },
-                )
-            }
             .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 8.dp),
     ) {
         Row(
@@ -268,6 +308,7 @@ private fun CalmTopHeader(
         ) {
             Text(
                 text = timeText,
+                modifier = Modifier.clickable { openDashboardIntent(context, Intent(AlarmClock.ACTION_SHOW_ALARMS)) },
                 color = colors.text,
                 style = TextStyle(
                     fontSize = 36.sp,
@@ -282,22 +323,96 @@ private fun CalmTopHeader(
                 color = colors.muted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Normal,
-                modifier = Modifier.padding(bottom = 5.dp),
+                modifier = Modifier.clickable {
+                    val uri = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+                        .appendPath(System.currentTimeMillis().toString()).build()
+                    openDashboardIntent(context, Intent(Intent.ACTION_VIEW, uri))
+                }.padding(vertical = 12.dp),
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ThumbZone(
+private fun DashboardActions(onEdit: (() -> Unit)?) {
+    fun Modifier.action(click: () -> Unit) =
+        if (onEdit == null) this else combinedClickable(onLongClick = onEdit, onClick = click)
+    val colors = LocalFlaneurColors.current
+    val context = LocalContext.current
+    val alarms = remember { context.getSystemService(AlarmManager::class.java) }
+    val battery = remember { context.getSystemService(BatteryManager::class.java) }
+    var alarm by remember { mutableStateOf<AlarmManager.AlarmClockInfo?>(null) }
+    var charge by remember { mutableStateOf("") }
+    LifecycleResumeEffect(context) {
+        fun refresh() {
+            alarm = runCatching { alarms?.nextAlarmClock }.getOrNull()
+            val level = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            charge = when {
+                level !in 0..100 -> "Battery"
+                battery?.isCharging == true -> "$level% · Charging"
+                else -> "$level% · Battery"
+            }
+        }
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) = refresh()
+        }
+        val filter = android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
+            addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
+        }
+        refresh()
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onPauseOrDispose { context.unregisterReceiver(receiver) }
+    }
+    val next = alarm?.let {
+        val date = Date(it.triggerTime)
+        "${SimpleDateFormat("EEE", Locale.getDefault()).format(date)} ${DateFormat.getTimeFormat(context).format(date)}"
+    }
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surfaceSolid.copy(alpha = 0.72f)),
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f).action {
+                openDashboardIntent(context, Intent(AlarmClock.ACTION_SHOW_ALARMS))
+            }.padding(18.dp)) {
+                Text("Next alarm", color = colors.muted, fontSize = 13.sp)
+                Text(next ?: "Set alarm", color = colors.text, fontSize = 17.sp)
+            }
+            Column(Modifier.weight(1f).action {
+                openDashboardIntent(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+            }.padding(18.dp)) {
+                Text("Power", color = colors.muted, fontSize = 13.sp)
+                Text(charge, color = colors.text, fontSize = 16.sp)
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.rule)
+        Row(Modifier.fillMaxWidth()) {
+            Text("Timers", color = colors.accent, modifier = Modifier.weight(1f).action {
+                openDashboardIntent(context, Intent(AlarmClock.ACTION_SHOW_TIMERS))
+            }.padding(18.dp))
+            Text("New event", color = colors.accent, modifier = Modifier.weight(1f).action {
+                openDashboardIntent(context, Intent(Intent.ACTION_INSERT).setType("vnd.android.cursor.dir/event"))
+            }.padding(18.dp))
+        }
+    }
+}
+
+private fun openDashboardIntent(context: android.content.Context, intent: Intent) {
+    if (!SystemActions.startActivitySafely(context, intent)) {
+        android.widget.Toast.makeText(context, "No app available for this action", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun AppDrawer(
+    motion: SearchMotion,
+    onClose: () -> Unit,
     state: LauncherUiState,
-    onOpenSettings: () -> Unit,
-    updateTag: String?,
-    onUpdate: () -> Unit,
-    onToggleDnd: () -> Unit,
-    onOtpTap: (LiveNotification) -> Unit,
-    onNotificationTap: (LiveNotification) -> Unit,
-    onLaunchApp: (InstalledApp) -> Unit,
+    onLaunchApp: (InstalledApp, Rect?) -> Unit,
     onToggleExpand: (String) -> Unit,
     onLaunchShortcut: (InstalledApp, AppShortcut) -> Unit,
     onPinShortcut: (InstalledApp, AppShortcut) -> Unit,
@@ -305,253 +420,55 @@ private fun ThumbZone(
     onOpenDefaultHomeSettings: () -> Unit,
 ) {
     val colors = LocalFlaneurColors.current
-    val scrollState = rememberScrollState()
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val viewportHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .heightIn(min = viewportHeight)
-                .pointerInput(Unit) {
-                    detectTapGestures(onLongPress = { onOpenSettings() })
-                }
-                .padding(start = 14.dp, end = 28.dp, top = 4.dp, bottom = 6.dp),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            // Live & Context Zone (breathes ABOVE anchors so anchors stay put)
-            if (updateTag != null) {
-                Text(
-                    text = "↑  Flaneur $updateTag available  ·  Update",
-                    color = colors.accent,
-                    fontSize = 14.sp,
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onUpdate).padding(14.dp),
-                )
+    val list = rememberLazyListState()
+    val density = LocalDensity.current
+    val pull = remember(motion, density) {
+        object : NestedScrollConnection {
+            var distance = 0f
+            val travel = with(density) { 144.dp.toPx() }
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || list.canScrollBackward) return Offset.Zero
+                if (distance == 0f && available.y <= 0f) return Offset.Zero
+                distance = (distance + available.y).coerceIn(0f, travel)
+                motion.track(1f - distance / travel)
+                return Offset(0f, available.y)
             }
-            LiveContextSection(
-                isDndActive = state.isDndActive,
-                mutedCount = state.mutedNotificationCount,
-                otpNotification = state.otpNotification,
-                unreadNotifications = state.unreadNotifications,
-                onToggleDnd = onToggleDnd,
-                onOtpTap = onOtpTap,
-                onNotificationTap = onNotificationTap,
-            )
-
-            // Fixed Anchors Zone (NEVER reorders)
-            if (state.pinnedApps.isNotEmpty()) {
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = colors.rule,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    for (app in state.pinnedApps) {
-                        val isExpanded = state.expandedAnchorPackage == app.packageName
-                        AnchorItemBlock(
-                            app = app,
-                            isExpanded = isExpanded,
-                            isDefaultHome = state.permissionStatus.isDefaultHome,
-                            onLaunchApp = { onLaunchApp(app) },
-                            onToggleExpand = { onToggleExpand(app.packageName) },
-                            onLaunchShortcut = { shortcut -> onLaunchShortcut(app, shortcut) },
-                            onPinShortcut = { shortcut -> onPinShortcut(app, shortcut) },
-                            onLongPressApp = { onOpenActionSheet(app) },
-                            onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
-                        )
-                    }
-                }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (distance <= 0f) return Velocity.Zero
+                if (distance > travel / 3) onClose() else motion.settle(true)
+                distance = 0f
+                return available
             }
         }
     }
-}
-
-@Composable
-private fun LiveContextSection(
-    isDndActive: Boolean,
-    mutedCount: Int,
-    otpNotification: LiveNotification?,
-    unreadNotifications: List<LiveNotification>,
-    onToggleDnd: () -> Unit,
-    onOtpTap: (LiveNotification) -> Unit,
-    onNotificationTap: (LiveNotification) -> Unit,
-) {
-    val colors = LocalFlaneurColors.current
-    val hasContent = isDndActive || otpNotification != null || unreadNotifications.isNotEmpty()
-    if (!hasContent) return
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+    val recent = state.searchHits.filterIsInstance<SearchHit.RecentApp>()
+    LazyColumn(
+        state = list,
+        modifier = Modifier.fillMaxSize().nestedScroll(pull).padding(start = 14.dp, end = 28.dp),
     ) {
-        if (isDndActive) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceRecessed)
-                    .border(1.dp, colors.rule, RoundedCornerShape(12.dp))
-                    .clickable(onClick = onToggleDnd)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlyphBadge(
-                    glyph = "☾",
-                    size = 24.dp,
-                    cornerRadius = 6.dp,
-                    background = colors.accentSoft,
-                    contentColor = colors.accent,
-                    fontSizeSp = 12f,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Do Not Disturb active",
-                        color = colors.text,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val subtitle = if (mutedCount > 0) {
-                        "$mutedCount muted · tap to disable"
-                    } else {
-                        "All notifications silenced · tap to disable"
-                    }
-                    Text(
-                        text = subtitle,
-                        color = colors.muted,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = "On",
-                    color = colors.accent,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+        fun androidx.compose.foundation.lazy.LazyListScope.section(name: String, apps: List<InstalledApp>) {
+            if (apps.isEmpty()) return
+            item(key = name) {
+                Text(name, color = colors.accent, fontSize = 14.sp, modifier = Modifier.padding(12.dp))
             }
-        } else {
-            if (otpNotification != null && otpNotification.otpMatch != null) {
-                val age = LauncherViewModel.formatRelativeAge(otpNotification.postTimeMillis)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.otpBg)
-                        .border(1.dp, colors.trunkActive, RoundedCornerShape(12.dp))
-                        .clickable { onOtpTap(otpNotification) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    GlyphBadge(
-                        glyph = "✉",
-                        size = 24.dp,
-                        cornerRadius = 6.dp,
-                        background = colors.accentSoft,
-                        contentColor = colors.accent,
-                        fontSizeSp = 12f,
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${otpNotification.title} · OTP",
-                            color = colors.text,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "Tap to copy code · $age",
-                            color = colors.muted,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(colors.accent)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = otpNotification.otpMatch.formattedCode,
-                            color = colors.onAccent,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-
-            for (notif in unreadNotifications) {
-                val age = LauncherViewModel.formatRelativeAge(notif.postTimeMillis)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surface)
-                        .border(1.dp, colors.rule, RoundedCornerShape(12.dp))
-                        .clickable { onNotificationTap(notif) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.5.dp)
-                            .clip(CircleShape)
-                            .background(colors.accent),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = notif.title,
-                                color = colors.text,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Text(
-                                text = "· ${notif.appLabel}",
-                                color = colors.muted,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (notif.text.isNotBlank()) {
-                            Text(
-                                text = notif.text,
-                                color = colors.muted,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Text(
-                        text = age,
-                        color = colors.muted,
-                        fontSize = 11.5.sp,
-                    )
-                }
+            items(apps, key = { "$name:${it.componentName.flattenToShortString()}" }) { app ->
+                val key = "$name:${app.componentName.flattenToShortString()}"
+                AnchorItemBlock(
+                    app = app,
+                    isExpanded = state.expandedAnchorPackage == key,
+                    isDefaultHome = state.permissionStatus.isDefaultHome,
+                    onLaunchApp = { bounds -> onLaunchApp(app, bounds) },
+                    onToggleExpand = { onToggleExpand(key) },
+                    onLaunchShortcut = { onLaunchShortcut(app, it) },
+                    onPinShortcut = { onPinShortcut(app, it) },
+                    onLongPressApp = { onOpenActionSheet(app) },
+                    onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
+                )
             }
         }
+        section("Pinned", state.pinnedApps)
+        section("Recent", recent.filter { it.ageLabel.isNotBlank() }.map { it.app })
+        section("All apps", state.installedApps)
     }
 }
 
@@ -561,7 +478,7 @@ private fun AnchorItemBlock(
     app: InstalledApp,
     isExpanded: Boolean,
     isDefaultHome: Boolean,
-    onLaunchApp: () -> Unit,
+    onLaunchApp: (Rect) -> Unit,
     onToggleExpand: () -> Unit,
     onLaunchShortcut: (AppShortcut) -> Unit,
     onPinShortcut: (AppShortcut) -> Unit,
@@ -571,72 +488,55 @@ private fun AnchorItemBlock(
     val colors = LocalFlaneurColors.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-
-    val dragOffsetPx = remember(app.packageName) { Animatable(0f) }
-    val thresholdPx = with(density) { 40.dp.toPx() }
-    val maxDampedPx = with(density) { 56.dp.toPx() }
+    var reveal by remember(app.packageName) { mutableFloatStateOf(if (isExpanded) 1f else 0f) }
+    var dragging by remember(app.packageName) { mutableStateOf(false) }
+    val travel = with(density) { 80.dp.toPx() }
+    val canExpand = app.shortcuts.isNotEmpty() || !isDefaultHome
+    val iconBounds = remember(app.packageName) { Rect() }
+    LaunchedEffect(isExpanded, dragging) {
+        val target = if (isExpanded) 1f else 0f
+        if (!dragging && reveal != target) {
+            animate(reveal, target, animationSpec = tween(FlaneurMotion.SNAP_BACK_MS, easing = FlaneurMotion.EaseOut)) { value, _ ->
+                reveal = value
+            }
+        }
+    }
+    fun toggle() {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onToggleExpand()
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
+                .height(52.dp)
                 .clip(RoundedCornerShape(11.dp))
                 .background(if (isExpanded) colors.rowHover else androidx.compose.ui.graphics.Color.Transparent)
-                .pointerInput(app.packageName) {
-                    var rawDrag = 0f
+                .pointerInput(app.packageName, isExpanded, canExpand, travel) {
+                    if (!canExpand && !isExpanded) return@pointerInput
                     detectHorizontalDragGestures(
-                        onDragStart = { rawDrag = 0f },
+                        onDragStart = { dragging = true },
                         onHorizontalDrag = { _, dragAmount ->
-                            rawDrag = (rawDrag + dragAmount).coerceAtLeast(0f)
-                            val damped = (rawDrag * 0.65f).coerceIn(0f, maxDampedPx)
-                            scope.launch { dragOffsetPx.snapTo(damped) }
+                            reveal = (reveal + dragAmount / travel).coerceIn(0f, 1f)
                         },
                         onDragEnd = {
-                            val shouldToggle = rawDrag >= thresholdPx
-                            rawDrag = 0f
-                            if (shouldToggle) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleExpand()
-                            }
-                            scope.launch {
-                                dragOffsetPx.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(
-                                        durationMillis = FlaneurMotion.SNAP_BACK_MS,
-                                        easing = FlaneurMotion.EaseOut,
-                                    ),
-                                )
-                            }
+                            dragging = false
+                            if ((reveal >= 0.5f) != isExpanded) toggle()
                         },
-                        onDragCancel = {
-                            rawDrag = 0f
-                            scope.launch {
-                                dragOffsetPx.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(
-                                        durationMillis = FlaneurMotion.SNAP_BACK_MS,
-                                        easing = FlaneurMotion.EaseOut,
-                                    ),
-                                )
-                            }
-                        },
+                        onDragCancel = { dragging = false },
                     )
                 }
                 .combinedClickable(
-                    onClick = onLaunchApp,
+                    onClick = { onLaunchApp(Rect(iconBounds)) },
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onLongPressApp()
                     },
-                )
-                .graphicsLayer {
-                    translationX = dragOffsetPx.value
-                },
+                ),
         ) {
             // Vertical trunk tail beneath parent icon when expanded
-            if (isExpanded) {
+            if (reveal > 0f) {
                 val trunkColor = colors.trunk
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val trunkX = 25.dp.toPx()
@@ -660,78 +560,69 @@ private fun AnchorItemBlock(
                 AppIconView(
                     icon = app.icon,
                     label = app.label,
-                    size = 30.dp,
+                    size = 32.dp,
                     cornerRadius = 8.dp,
+                    modifier = Modifier.onGloballyPositioned { coordinates ->
+                        val origin = coordinates.positionOnScreen()
+                        val x = origin.x.toInt()
+                        val y = origin.y.toInt()
+                        iconBounds.set(x, y, x + coordinates.size.width, y + coordinates.size.height)
+                    },
                 )
 
                 Text(
                     text = app.label,
                     color = colors.text,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
 
-                // Peek chip (tap directly to expand/collapse trunk)
-                val chipLabel = when {
-                    app.shortcuts.isNotEmpty() -> {
-                        val n = app.shortcuts.size
-                        "$n ${if (n == 1) "action" else "actions"} ${if (isExpanded) "▾" else "▸"}"
+                if (canExpand || isExpanded) {
+                    val tint = if (isExpanded) colors.accent else colors.muted
+                    Canvas(
+                        Modifier.size(48.dp)
+                            .semantics { contentDescription = if (isExpanded) "Collapse shortcuts" else "Show shortcuts" }
+                            .clickable { toggle() }
+                            .graphicsLayer { rotationZ = reveal * 90f },
+                    ) {
+                        val tip = center + Offset(2.dp.toPx(), 0f)
+                        for (sign in listOf(-1, 1)) {
+                            drawLine(tint, center + Offset(-2.dp.toPx(), sign * 4.dp.toPx()), tip, 1.6.dp.toPx(), StrokeCap.Round)
+                        }
                     }
-                    else -> if (isExpanded) "▾" else "▸"
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (isExpanded) colors.accentSoft else colors.surfaceRecessed)
-                        .clickable(onClick = onToggleExpand)
-                        .padding(horizontal = 8.dp, vertical = 3.5.dp),
-                ) {
-                    Text(
-                        text = chipLabel,
-                        color = if (isExpanded) colors.accent else colors.muted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
                 }
             }
         }
 
-        if (isExpanded) {
-            if (app.shortcuts.isNotEmpty()) {
-                app.shortcuts.forEachIndexed { idx, shortcut ->
+        if (isExpanded || dragging || reveal > 0f) {
+            Column(Modifier.clipToBounds().layout { measurable, constraints ->
+                val children = measurable.measure(constraints)
+                layout(children.width, (children.height * reveal).toInt()) { children.place(0, 0) }
+            }) {
+                if (app.shortcuts.isNotEmpty()) {
+                    app.shortcuts.forEachIndexed { idx, shortcut ->
+                        TrunkChildRow(
+                            title = shortcut.displayLabel,
+                            icon = shortcut.icon,
+                            glyph = "›",
+                            isLast = idx == app.shortcuts.lastIndex,
+                            onClick = { onLaunchShortcut(shortcut) },
+                            onLongClick = { onPinShortcut(shortcut) },
+                        )
+                    }
+                } else if (!isDefaultHome) {
                     TrunkChildRow(
-                        title = shortcut.displayLabel,
-                        meta = "hold to pin",
-                        icon = shortcut.icon,
-                        glyph = "›",
-                        isLast = idx == app.shortcuts.lastIndex,
-                        onClick = { onLaunchShortcut(shortcut) },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onPinShortcut(shortcut)
-                        },
+                        title = "Set Flaneur as default home for shortcuts",
+                        meta = "Settings",
+                        glyph = "⚙",
+                        isLast = true,
+                        mutedRow = true,
+                        onClick = onOpenDefaultHomeSettings,
                     )
                 }
-            } else if (!isDefaultHome) {
-                TrunkChildRow(
-                    title = "Set Flaneur as default home for shortcuts",
-                    meta = "Settings",
-                    glyph = "⚙",
-                    isLast = true,
-                    mutedRow = true,
-                    onClick = onOpenDefaultHomeSettings,
-                )
-            } else {
-                TrunkChildRow(
-                    title = "No app shortcuts published",
-                    glyph = "·",
-                    isLast = true,
-                    mutedRow = true,
-                    onClick = onLaunchApp,
-                )
             }
         }
     }
@@ -745,6 +636,7 @@ private fun AzScrubRail(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalFlaneurColors.current
+    val haptic = LocalHapticFeedback.current
 
     Column(
         modifier = modifier
@@ -753,11 +645,16 @@ private fun AzScrubRail(
             .pointerInput(letters) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    var previous = -1
                     fun emitForY(y: Float) {
                         if (letters.isEmpty() || size.height <= 0) return
                         val ratio = (y / size.height.toFloat()).coerceIn(0f, 0.999f)
                         val idx = (ratio * letters.size).toInt().coerceIn(0, letters.lastIndex)
-                        onScrubLetter(letters[idx])
+                        if (idx != previous) {
+                            previous = idx
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onScrubLetter(letters[idx])
+                        }
                     }
                     emitForY(down.position.y)
                     while (true) {
@@ -773,6 +670,7 @@ private fun AzScrubRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        if (activeLetter == null) return@Column
         for (letter in letters) {
             val isActive = letter == activeLetter
             Text(
@@ -893,92 +791,56 @@ private fun QuickActionStrip(
 ) {
     val colors = LocalFlaneurColors.current
     val haptic = LocalHapticFeedback.current
-    val chipShape = RoundedCornerShape(12.dp)
+    val surface = colors.surfaceSolid.copy(alpha = 0.86f)
+    val button = Modifier.size(56.dp).clip(CircleShape)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(top = 8.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
     ) {
-        // Slot 1: Pinned Shortcut (CRED Scan / user-pinned shortcut)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(38.dp)
-                .clip(chipShape)
-                .background(colors.surface)
-                .border(1.dp, colors.rule, chipShape)
+        Box(
+            modifier = button
+                .background(surface)
+                .semantics { contentDescription = quickSlot.label }
                 .combinedClickable(
+                    role = Role.Button,
                     onClick = onQuickSlotTap,
+                    onLongClickLabel = "Change shortcut",
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onQuickSlotLongPress()
                     },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                quickSlot.app == null -> Icon(painterResource(R.drawable.ic_add_shortcut), null, tint = colors.text)
+                quickSlot.isCustomPinned || quickSlot.shortcut == null -> AppIconView(
+                    icon = quickSlot.shortcut?.icon ?: quickSlot.app.icon,
+                    label = quickSlot.label,
+                    size = 32.dp,
                 )
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+                else -> Icon(painterResource(R.drawable.ic_scan), null, tint = colors.text)
+            }
+        }
+        Box(
+            modifier = button
+                .background(if (isDndActive) colors.accent else surface)
+                .toggleable(value = isDndActive, role = Role.Switch) { onDndTap() },
+            contentAlignment = Alignment.Center,
         ) {
-            Text(text = quickSlot.glyph, color = colors.text, fontSize = 12.5.sp)
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = quickSlot.label,
-                color = colors.text,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Icon(
+                painterResource(R.drawable.ic_moon), "Do Not Disturb",
+                tint = if (isDndActive) colors.onAccent else colors.text,
             )
         }
-
-        // Slot 2: 1-Tap DND Toggle
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(38.dp)
-                .clip(chipShape)
-                .background(if (isDndActive) colors.accentSoft else colors.surface)
-                .border(1.dp, if (isDndActive) colors.accent else colors.rule, chipShape)
-                .clickable(onClick = onDndTap)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+        Box(
+            modifier = button.background(surface).clickable(role = Role.Button, onClick = onCameraTap),
+            contentAlignment = Alignment.Center,
         ) {
-            val dndColor = if (isDndActive) colors.accent else colors.text
-            Text(text = "☾", color = dndColor, fontSize = 12.5.sp)
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = if (isDndActive) "DND On" else "DND",
-                color = dndColor,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
-
-        // Slot 3: 1-Tap Camera
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(38.dp)
-                .clip(chipShape)
-                .background(colors.surface)
-                .border(1.dp, colors.rule, chipShape)
-                .clickable(onClick = onCameraTap)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(text = "◉", color = colors.text, fontSize = 12.5.sp)
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = "Camera",
-                color = colors.text,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
+            Icon(painterResource(R.drawable.ic_camera), "Camera", tint = colors.text)
         }
     }
 }
@@ -986,7 +848,7 @@ private fun QuickActionStrip(
 @Composable
 private fun BottomSearchPill(onClick: () -> Unit) {
     val colors = LocalFlaneurColors.current
-    val pillShape = RoundedCornerShape(23.dp)
+    val pillShape = RoundedCornerShape(28.dp)
 
     Box(
         modifier = Modifier
@@ -996,16 +858,15 @@ private fun BottomSearchPill(onClick: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
+                .height(52.dp)
                 .clip(pillShape)
-                .background(colors.surface)
-                .border(1.dp, colors.rule, pillShape)
+                .background(colors.surfaceSolid.copy(alpha = 0.78f))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val iconColor = colors.placeholder
+            val iconColor = colors.muted
             Canvas(modifier = Modifier.size(15.dp)) {
                 val stroke = 1.8.dp.toPx()
                 val radius = size.minDimension * 0.31f
@@ -1026,8 +887,8 @@ private fun BottomSearchPill(onClick: () -> Unit) {
             }
             Text(
                 text = "Search apps, people, actions…",
-                color = colors.placeholder,
-                fontSize = 14.5.sp,
+                color = colors.muted,
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

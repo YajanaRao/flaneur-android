@@ -14,22 +14,24 @@ Older locally signed builds using the original package ID cannot be upgraded wit
 
 > Collapse the distance between having an intent and being there / doing it — adapted to one-thumb mobile physics.
 
-1. **Spatial anchors at the bottom, live context above.** ~80% of phone unlocks never open the keyboard. Your pinned anchors stay in fixed vertical positions so thumb muscle memory never breaks; unread conversations, 1-tap OTPs, and Do Not Disturb status breathe *above* them.
+1. **Dashboard first.** Home shows the clock, calendar, next alarm, battery, Android widgets and quick actions. Tap the time or date to open alarms or calendar. Pins stay in a fixed order in Apps.
 2. **Destinations, not bare apps.** Swipe right on any app row to unfold its vertical trunk of real Android shortcuts (`ShortcutInfo`) — WhatsApp chats, Slack threads, CRED *Scan & Pay*, Chrome *Incognito*, Camera modes.
 3. **1-tap thumb strip for reflex actions.** Put zero-reach actions right above the search pill (`CRED Scan` / any pinned shortcut, `☾ DND` toggle, `◉ Camera`) so you never stretch to the top of a 6.5" screen.
 4. **One gesture grammar that respects Android.**
    - **Tap** — open destination
-   - **Swipe right** (or tap `▸`) — expand inline sub-items trunk
+   - **Swipe right on a pin** (or tap its chevron) — expand its Android shortcuts. Swipe left on the pin to collapse.
+   - **Long-press wallpaper → Add widget** — search by app or widget name, preview the placement, then tap **Place widget**. **Edit dashboard** moves, resizes or removes cards. Long-press the alarm and battery card to edit it directly; restore it by searching for “battery.”
    - **Long-press** — action sheet (never fights Android's edge-back gesture)
    - **Right-edge A–Z scrub** — 1-thumb jump to any app, no keyboard
-   - **Pull down / tap bottom pill** — bottom-up search (`#1` sits right above the keyboard)
+   - **Swipe up** — pinned apps, recent launches and the alphabetical list. Swipe down at the top to return Home.
+   - **Long swipe up or tap the search pill** — search with the keyboard ready. Swipe down on a short list or tap empty wallpaper to dismiss.
 5. **Bottom-up search with recents & query-as-data.** Empty search surfaces your 5 most recent non-pinned apps right above the keyboard. Typed queries use deterministic contiguous/prefix fuzzy matching alongside inline math (`18% of 2400`), `dnd` toggle, contacts (`WA` / `☎`), direct shortcuts, URL intent + ghost completion, and web fallback.
 6. **Zero bloat, local-first.** Pure Kotlin + Jetpack Compose + Android platform APIs (`minSdk 29`, `targetSdk 35`). No telemetry or embedded ML runtime.
 
 ## Themes
 
 Long-press empty wallpaper space (or search `settings` / `theme`) to switch:
-- **Obsidian** *(default)* — OLED dark (`#0A0B0D`) with full-color app icons
+- **Obsidian** *(default)* — dark tint with full-color app icons and Android system accents on Android 12+
 - **Monochrome** — editorial B&W with unified monochrome icons and vermilion accent
 - **Warm Paper** — daylight `#F6F5F0` canvas with crisp dark ink
 - **Misty Forest** — Flaneur's sage-green dark theme with unified icons
@@ -70,7 +72,6 @@ The release job signs the minified APK using Actions secrets `RELEASE_KEYSTORE` 
 Every permission degrades gracefully and can be granted via 1-tap links in the Settings sheet (long-press empty wallpaper):
 
 - **Default Home App** — enables Home button handling and unlocks `LauncherApps.getShortcuts` for swipe-right trunks and Quick-Action Slot 1.
-- **Notification Access** — live unread conversation rows and 1-tap OTP extraction/copy.
 - **Do Not Disturb Policy Access** — 1-tap `☾ DND` toggle in the quick strip and search.
 - **Usage Access** — recent non-pinned apps in empty search (`UsageStatsManager`).
 - **Contacts** — people search with direct `WA` and `☎` actions.

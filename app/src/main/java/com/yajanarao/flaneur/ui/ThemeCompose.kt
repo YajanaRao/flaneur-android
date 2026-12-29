@@ -1,5 +1,6 @@
 package com.yajanarao.flaneur.ui
 
+import android.os.Build
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -9,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
 import com.yajanarao.flaneur.core.FlaneurPalette
 import com.yajanarao.flaneur.core.FlaneurTheme
 
@@ -32,7 +34,6 @@ data class FlaneurColors(
     val onAccent: Color,
     val trunk: Color,
     val trunkActive: Color,
-    val otpBg: Color,
     val monoIcons: Boolean,
     val isDark: Boolean,
 )
@@ -56,7 +57,6 @@ fun FlaneurPalette.toComposeColors(): FlaneurColors = FlaneurColors(
     onAccent = Color(onAccent),
     trunk = Color(trunk),
     trunkActive = Color(trunkActive),
-    otpBg = Color(otpBg),
     monoIcons = monoIcons,
     isDark = isDark,
 )
@@ -80,7 +80,11 @@ fun FlaneurComposeTheme(
     theme: FlaneurTheme,
     content: @Composable () -> Unit,
 ) {
-    val colors = theme.palette.toComposeColors()
+    val palette = theme.palette.toComposeColors()
+    val colors = if (theme == FlaneurTheme.OBSIDIAN && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val accent = colorResource(android.R.color.system_accent1_200)
+        palette.copy(accent = accent, accentSoft = accent.copy(alpha = 0.16f), trunkActive = accent)
+    } else palette
     val materialScheme = if (colors.isDark) {
         darkColorScheme(
             primary = colors.accent,

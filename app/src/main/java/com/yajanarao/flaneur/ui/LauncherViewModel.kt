@@ -18,8 +18,6 @@ import com.yajanarao.flaneur.data.AppShortcut
 import com.yajanarao.flaneur.data.ContactEntry
 import com.yajanarao.flaneur.data.ContactsRepository
 import com.yajanarao.flaneur.data.InstalledApp
-import com.yajanarao.flaneur.data.LiveNotification
-import com.yajanarao.flaneur.data.NotificationStore
 import com.yajanarao.flaneur.data.PermissionStatus
 import com.yajanarao.flaneur.data.PinnedQuickShortcut
 import com.yajanarao.flaneur.data.PrefsStore
@@ -37,7 +35,6 @@ import kotlinx.coroutines.launch
 
 data class QuickSlotTarget(
     val label: String,
-    val glyph: String,
     val app: InstalledApp?,
     val shortcut: AppShortcut?,
     val isCustomPinned: Boolean,
@@ -110,14 +107,14 @@ data class LauncherUiState(
     val pinnedApps: List<InstalledApp> = emptyList(),
     val pinnedPackageSet: Set<String> = emptySet(),
     val expandedAnchorPackage: String? = null,
-    val otpNotification: LiveNotification? = null,
-    val unreadNotifications: List<LiveNotification> = emptyList(),
-    val mutedNotificationCount: Int = 0,
     val isDndActive: Boolean = false,
-    val quickSlot: QuickSlotTarget = QuickSlotTarget("Shortcut", "⊞", null, null, false),
+    val quickSlot: QuickSlotTarget = QuickSlotTarget("Add shortcut", null, null, false),
     val availableLetters: List<String> = emptyList(),
     val activeScrubLetter: String? = null,
     val searchOpen: Boolean = false,
+    val typing: Boolean = false,
+    val widgetsOpen: Boolean = false,
+    val editingWidgets: Boolean = false,
     val searchQuery: String = "",
     val searchHits: List<SearchHit> = emptyList(),
     val ghostCompletion: GhostCompletion? = null,
@@ -130,7 +127,7 @@ data class LauncherUiState(
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val prefsStore = PrefsStore(appContext)
-    private val appRepository = AppRepository(appContext, viewModelScope)
+    private val appRepository = AppRepository(appContext, viewModelScope, prefsStore::getPinnedPackages)
     private val usageRepository = UsageRepository(appContext)
     private val contactsRepository = ContactsRepository(appContext)
 
@@ -149,22 +146,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var usageRecents: List<RecentAppEntry> = emptyList()
     private val sessionRecents = LinkedHashMap<String, Long>()
     private var contacts: List<ContactEntry> = emptyList()
-    private var allNotifications: List<LiveNotification> = emptyList()
+    private class AppAndShortcut(val app: InstalledApp, val shortcut: AppShortcut) {
+        val fields = listOf(SearchField(FieldRole.TITLE, shortcut.displayLabel), SearchField(FieldRole.SUBTITLE, app.label))
+    }
+    private var shortcutIndex: List<AppAndShortcut> = emptyList()
     private var toastJob: Job? = null
 
     init {
         viewModelScope.launch {
             appRepository.apps.collect { apps ->
+                shortcutIndex = apps.flatMap { app -> app.shortcuts.map { AppAndShortcut(app, it) } }
                 onInstalledAppsChanged(apps)
             }
         }
-        viewModelScope.launch {
-            NotificationStore.notifications.collect { notifications ->
-                allNotifications = notifications
-                recomputeLiveNotifications()
-            }
-        }
-        refreshAll()
     }
 
     override fun onCleared() {
@@ -181,14 +175,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isDndActive = dndActive,
             )
         }
-        recomputeLiveNotifications()
-        refreshAll()
+        appRepository.onResume(permissions.isDefaultHome)
+        viewModelScope.launch { refreshRecentsAndContacts() }
     }
 
     fun onHomePressed() {
         _uiState.update {
             it.copy(
                 searchOpen = false,
+                typing = false,
+                widgetsOpen = false,
+                editingWidgets = false,
                 searchQuery = "",
                 ghostCompletion = null,
                 activeScrubLetter = null,
@@ -196,13 +193,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 settingsSheetOpen = false,
                 expandedAnchorPackage = null,
             )
-        }
-    }
-
-    private fun refreshAll() {
-        viewModelScope.launch {
-            appRepository.refresh()
-            refreshRecentsAndContacts()
         }
     }
 
@@ -230,8 +220,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val quickSlot = resolveQuickSlot(apps)
 
         _uiState.update { state ->
-            val keepExpanded = state.expandedAnchorPackage?.takeIf { pkg ->
-                pinnedApps.any { it.packageName == pkg }
+            val keepExpanded = state.expandedAnchorPackage?.takeIf { key ->
+                apps.any { it.componentName.flattenToShortString() == key.substringAfter(':') }
             }
             state.copy(
                 installedApps = apps,
@@ -248,19 +238,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun recomputeLiveNotifications() {
-        val dnd = _uiState.value.isDndActive
-        val otp = allNotifications.firstOrNull { it.otpMatch != null }
-        val unreads = allNotifications.filter { it.otpMatch == null }.take(3)
-        _uiState.update {
-            it.copy(
-                otpNotification = if (dnd) null else otp,
-                unreadNotifications = if (dnd) emptyList() else unreads,
-                mutedNotificationCount = allNotifications.size,
-            )
-        }
-    }
-
     private fun resolveQuickSlot(apps: List<InstalledApp>): QuickSlotTarget {
         val saved = pinnedQuickShortcut
         if (saved != null) {
@@ -269,7 +246,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (owner != null && shortcut != null) {
                 return QuickSlotTarget(
                     label = saved.label.ifBlank { shortcut.displayLabel }.take(14),
-                    glyph = "⊞",
                     app = owner,
                     shortcut = shortcut,
                     isCustomPinned = true,
@@ -288,7 +264,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } ?: credApp.shortcuts.firstOrNull()
             return QuickSlotTarget(
                 label = if (scanShortcut != null) "CRED Scan" else "CRED",
-                glyph = "⊞",
                 app = credApp,
                 shortcut = scanShortcut,
                 isCustomPinned = false,
@@ -308,7 +283,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } ?: gpayApp.shortcuts.firstOrNull()
             return QuickSlotTarget(
                 label = if (scanShortcut != null) "Scan QR" else "GPay",
-                glyph = "⊞",
                 app = gpayApp,
                 shortcut = scanShortcut,
                 isCustomPinned = false,
@@ -316,8 +290,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         return QuickSlotTarget(
-            label = "Shortcut",
-            glyph = "⊞",
+            label = "Add shortcut",
             app = null,
             shortcut = null,
             isCustomPinned = false,
@@ -332,17 +305,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         showToast("${theme.displayName} theme")
     }
 
-    fun toggleAnchorExpanded(packageName: String) {
+    fun toggleAnchorExpanded(rowKey: String) {
         _uiState.update { state ->
             state.copy(
-                expandedAnchorPackage = if (state.expandedAnchorPackage == packageName) null else packageName,
+                expandedAnchorPackage = if (state.expandedAnchorPackage == rowKey) null else rowKey,
             )
         }
     }
 
-    fun launchApp(app: InstalledApp) {
+    fun launchApp(app: InstalledApp, sourceBounds: android.graphics.Rect? = null) {
         recordLocalLaunch(app.packageName)
-        if (!appRepository.launchApp(app)) {
+        if (!appRepository.launchApp(app, sourceBounds)) {
             showToast("Couldn't open ${app.label}")
         }
     }
@@ -400,7 +373,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 permissionStatus = SystemActions.getPermissionStatus(appContext),
             )
         }
-        recomputeLiveNotifications()
         showToast(if (newState) "Do Not Disturb ON" else "Do Not Disturb OFF")
     }
 
@@ -415,27 +387,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } else {
                 showToast("No camera app found")
             }
-        }
-    }
-
-    fun onOtpTap(notification: LiveNotification) {
-        val otp = notification.otpMatch ?: return
-        SystemActions.copyToClipboard(appContext, "OTP", otp.code)
-        NotificationStore.dismiss(notification.key)
-        showToast("Copied OTP ${otp.code}")
-    }
-
-    fun onNotificationTap(notification: LiveNotification) {
-        val intent = notification.contentIntent
-        if (intent != null) {
-            val sent = runCatching { intent.send(); true }.getOrDefault(false)
-            if (sent) return
-        }
-        val app = _uiState.value.installedApps.firstOrNull { it.packageName == notification.packageName }
-        if (app != null) {
-            launchApp(app)
-        } else {
-            showToast("Opened ${notification.appLabel}")
         }
     }
 
@@ -499,7 +450,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openDefaultHomeSettings() = SystemActions.openDefaultHomeSettings(appContext)
-    fun openNotificationSettings() = SystemActions.openNotificationListenerSettings(appContext)
     fun openDndSettings() = SystemActions.openDndSettings(appContext)
     fun openUsageSettings() = SystemActions.openUsageAccessSettings(appContext)
 
@@ -515,24 +465,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // === Bottom-Up Search ===
 
-    fun openSearch(prefill: String = "") {
+    fun showWidgets(visible: Boolean) {
+        _uiState.update { it.copy(widgetsOpen = visible, settingsSheetOpen = false, activeScrubLetter = null) }
+    }
+
+    fun editWidgets(editing: Boolean) {
+        _uiState.update { it.copy(editingWidgets = editing, settingsSheetOpen = false) }
+    }
+
+    fun previewSearch() {
+        if (!_uiState.value.searchOpen) recomputeSearch()
+    }
+
+    fun openSearch(typing: Boolean = true) {
         _uiState.update {
             it.copy(
                 searchOpen = true,
-                searchQuery = prefill,
+                typing = typing,
+                searchQuery = "",
+                expandedAnchorPackage = null,
                 activeScrubLetter = null,
                 actionSheetApp = null,
                 settingsSheetOpen = false,
             )
         }
         recomputeSearch()
-        viewModelScope.launch { refreshRecentsAndContacts() }
     }
 
     fun closeSearch() {
         _uiState.update {
             it.copy(
                 searchOpen = false,
+                typing = false,
+                activeScrubLetter = null,
+                expandedAnchorPackage = null,
                 searchQuery = "",
                 ghostCompletion = null,
             )
@@ -656,12 +622,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val appRankings = Match.rank(
             query = trimmed,
             items = state.installedApps,
-            fieldsOf = { app ->
-                listOf(
-                    SearchField(FieldRole.TITLE, app.label),
-                    SearchField(FieldRole.EXTRA, app.packageName),
-                )
-            },
+            fieldsOf = { it.searchFields },
             behavior = { app -> if (app.packageName in state.pinnedPackageSet) 0.4 else 0.0 },
             limit = 10,
         )
@@ -689,12 +650,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val contactRankings = Match.rank(
                 query = trimmed,
                 items = contacts,
-                fieldsOf = { c ->
-                    listOf(
-                        SearchField(FieldRole.TITLE, c.name),
-                        SearchField(FieldRole.SUBTITLE, c.phone),
-                    )
-                },
+                fieldsOf = { it.searchFields },
                 limit = 4,
             )
             for (r in contactRankings) {
@@ -703,24 +659,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         // 5. Direct App Shortcuts across all non-dominant apps
-        data class AppAndShortcut(val app: InstalledApp, val shortcut: AppShortcut)
-        val allShortcuts = state.installedApps.flatMap { app ->
-            if (dominantApp != null && app.packageName == dominantApp.item.packageName) {
-                emptyList()
-            } else {
-                app.shortcuts.map { AppAndShortcut(app, it) }
-            }
+        val allShortcuts = if (dominantApp == null) shortcutIndex else shortcutIndex.filterNot {
+            it.app.packageName == dominantApp.item.packageName
         }
         if (allShortcuts.isNotEmpty()) {
             val shortcutRankings = Match.rank(
                 query = trimmed,
                 items = allShortcuts,
-                fieldsOf = { pair ->
-                    listOf(
-                        SearchField(FieldRole.TITLE, pair.shortcut.displayLabel),
-                        SearchField(FieldRole.SUBTITLE, pair.app.label),
-                    )
-                },
+                fieldsOf = { it.fields },
                 limit = 4,
             )
             for (r in shortcutRankings) {

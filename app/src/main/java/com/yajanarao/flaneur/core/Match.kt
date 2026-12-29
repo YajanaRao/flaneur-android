@@ -17,7 +17,9 @@ enum class FieldRole {
 data class SearchField(
     val role: FieldRole,
     val text: String,
-)
+) {
+    internal val prepared = Match.Prepared(text)
+}
 
 data class Ranking<T>(
     val item: T,
@@ -125,9 +127,8 @@ object Match {
     private fun <T> scoreItem(
         terms: List<Prepared>,
         item: T,
-        rawFields: List<SearchField>,
+        fields: List<SearchField>,
     ): ScoredItem<T>? {
-        val fields = rawFields.map { it.role to Prepared(it.text) }
         var total = 0
         val titlePositions = ArrayList<Int>()
         val subtitlePositions = ArrayList<Int>()
@@ -138,8 +139,9 @@ object Match {
             var bestRole: FieldRole? = null
             var bestPositions: List<Int>? = null
 
-            for ((role, prepared) in fields) {
-                val found = scorePrepared(term, prepared) ?: continue
+            for (field in fields) {
+                val role = field.role
+                val found = scorePrepared(term, field.prepared) ?: continue
                 val weight = found.score + if (role == FieldRole.TITLE) TITLE_BONUS else 0
                 if (bestRole == null || weight > bestScore) {
                     bestScore = weight
@@ -337,7 +339,7 @@ object Match {
         return fallback
     }
 
-    private class Prepared(text: String, keepChars: Boolean = false) {
+    internal class Prepared(text: String, keepChars: Boolean = false) {
         val ascii: ByteArray?
         val folded: CharArray
         val boundary: BooleanArray

@@ -176,7 +176,7 @@ fun AppActionSheet(
                 )
 
                 SheetActionButton(
-                    label = if (isPinned) "Unpin from Home" else "Pin to Home",
+                    label = if (isPinned) "Unpin from Apps" else "Pin to Apps",
                     trailing = if (isPinned) "Remove" else "Anchor",
                     onClick = { onTogglePin(target) },
                 )
@@ -212,6 +212,8 @@ fun AppActionSheet(
 
 @Composable
 fun SettingsThemeSheet(
+    onWidgets: () -> Unit,
+    onEditWidgets: () -> Unit,
     updates: UpdateViewModel,
     visible: Boolean,
     currentTheme: FlaneurTheme,
@@ -222,7 +224,6 @@ fun SettingsThemeSheet(
     onPinQuickShortcut: (InstalledApp, AppShortcut) -> Unit,
     onResetQuickSlot: () -> Unit,
     onOpenDefaultHome: () -> Unit,
-    onOpenNotificationAccess: () -> Unit,
     onOpenDndAccess: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onRequestContacts: () -> Unit,
@@ -271,6 +272,9 @@ fun SettingsThemeSheet(
                     Text(text = "Done", color = colors.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
+
+            SheetActionButton("Add widget", "›", onClick = onWidgets)
+            SheetActionButton("Edit dashboard", "›", onClick = onEditWidgets)
 
             // 1. Theme Selector (2x2)
             SectionHeader("PALETTE")
@@ -453,12 +457,6 @@ fun SettingsThemeSheet(
                     subtitle = "Home button & inline app shortcuts",
                     granted = permissionStatus.isDefaultHome,
                     onClick = onOpenDefaultHome,
-                )
-                PermissionRow(
-                    title = "Notification Access",
-                    subtitle = "Live unreads & 1-tap OTP copy",
-                    granted = permissionStatus.hasNotificationAccess,
-                    onClick = onOpenNotificationAccess,
                 )
                 PermissionRow(
                     title = "Do Not Disturb Policy",

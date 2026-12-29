@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Flaneur</string>
-    <string name="notification_listener_label">Flaneur Live Notifications &amp; OTP</string>
 </resources>
