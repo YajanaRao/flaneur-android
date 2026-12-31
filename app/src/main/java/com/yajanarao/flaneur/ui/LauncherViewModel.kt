@@ -12,7 +12,9 @@ import com.yajanarao.flaneur.core.GhostText
 import com.yajanarao.flaneur.core.Mark
 import com.yajanarao.flaneur.core.Match
 import com.yajanarao.flaneur.core.SearchField
+import com.yajanarao.flaneur.core.SisyphusDay
 import com.yajanarao.flaneur.core.UrlIntent
+import java.time.LocalTime
 import com.yajanarao.flaneur.data.AppRepository
 import com.yajanarao.flaneur.data.AppShortcut
 import com.yajanarao.flaneur.data.ContactEntry
@@ -103,6 +105,8 @@ sealed interface SearchHit {
 
 data class LauncherUiState(
     val theme: FlaneurTheme = FlaneurTheme.OBSIDIAN,
+    val dayStart: LocalTime = SisyphusDay.DefaultStart,
+    val dayEnd: LocalTime = SisyphusDay.DefaultEnd,
     val installedApps: List<InstalledApp> = emptyList(),
     val pinnedApps: List<InstalledApp> = emptyList(),
     val pinnedPackageSet: Set<String> = emptySet(),
@@ -134,6 +138,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(
         LauncherUiState(
             theme = prefsStore.getTheme(),
+            dayStart = prefsStore.getDayStart(),
+            dayEnd = prefsStore.getDayEnd(),
             isDndActive = SystemActions.isDndActive(appContext),
             permissionStatus = SystemActions.getPermissionStatus(appContext),
         )
@@ -303,6 +309,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         prefsStore.setTheme(theme)
         _uiState.update { it.copy(theme = theme) }
         showToast("${theme.displayName} theme")
+    }
+
+    fun setDayStart(time: LocalTime) {
+        prefsStore.setDayStart(time)
+        _uiState.update { it.copy(dayStart = time) }
+    }
+
+    fun setDayEnd(time: LocalTime) {
+        prefsStore.setDayEnd(time)
+        _uiState.update { it.copy(dayEnd = time) }
+    }
+
+    fun setTimeOfDayWallpaper() {
+        if (!SystemActions.startActivitySafely(appContext, SystemActions.liveWallpaperIntent(appContext))) {
+            showToast("Couldn't open the wallpaper picker")
+        }
     }
 
     fun toggleAnchorExpanded(rowKey: String) {

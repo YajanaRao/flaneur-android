@@ -3,6 +3,8 @@ package com.yajanarao.flaneur.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.yajanarao.flaneur.core.FlaneurTheme
+import com.yajanarao.flaneur.core.SisyphusDay
+import java.time.LocalTime
 
 /**
  * Lightweight [SharedPreferences] store for Flaneur's pinned anchors,
@@ -17,6 +19,35 @@ class PrefsStore(context: Context) {
 
     fun setTheme(theme: FlaneurTheme) {
         prefs.edit().putString(KEY_THEME, theme.id).apply()
+    }
+
+    fun getDayStart(): LocalTime = minutesToTime(prefs.getInt(KEY_DAY_START, DEFAULT_DAY_START_MINUTES))
+
+    fun getDayEnd(): LocalTime = minutesToTime(prefs.getInt(KEY_DAY_END, DEFAULT_DAY_END_MINUTES))
+
+    fun setDayStart(time: LocalTime) {
+        prefs.edit().putInt(KEY_DAY_START, time.hour * 60 + time.minute).apply()
+    }
+
+    fun setDayEnd(time: LocalTime) {
+        prefs.edit().putInt(KEY_DAY_END, time.hour * 60 + time.minute).apply()
+    }
+
+    fun getDebugNowMillis(): Long? =
+        if (prefs.contains(KEY_DEBUG_NOW)) prefs.getLong(KEY_DEBUG_NOW, 0L) else null
+
+    fun setDebugNowMillis(value: Long?) {
+        prefs.edit().apply {
+            if (value == null) remove(KEY_DEBUG_NOW) else putLong(KEY_DEBUG_NOW, value)
+        }.apply()
+    }
+
+    fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     fun hasSavedPinnedPackages(): Boolean = prefs.contains(KEY_PINNED_PACKAGES)
@@ -109,7 +140,17 @@ class PrefsStore(context: Context) {
 
     companion object {
         private const val KEY_THEME = "theme"
+        private const val KEY_DAY_START = "sisyphus_day_start"
+        private const val KEY_DAY_END = "sisyphus_day_end"
+        private const val KEY_DEBUG_NOW = "sisyphus_debug_now"
         private const val KEY_PINNED_PACKAGES = "pinned_packages"
+        private val DEFAULT_DAY_START_MINUTES = SisyphusDay.DefaultStart.hour * 60 + SisyphusDay.DefaultStart.minute
+        private val DEFAULT_DAY_END_MINUTES = SisyphusDay.DefaultEnd.hour * 60 + SisyphusDay.DefaultEnd.minute
+
+        private fun minutesToTime(minutes: Int): LocalTime {
+            val clamped = minutes.coerceIn(0, 23 * 60 + 59)
+            return LocalTime.of(clamped / 60, clamped % 60)
+        }
         private const val KEY_QUICK_PKG = "quick_shortcut_pkg"
         private const val KEY_QUICK_ID = "quick_shortcut_id"
         private const val KEY_QUICK_LABEL = "quick_shortcut_label"

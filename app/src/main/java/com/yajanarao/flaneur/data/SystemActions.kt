@@ -3,11 +3,14 @@ package com.yajanarao.flaneur.data
 import android.Manifest
 import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.WallpaperManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import com.yajanarao.flaneur.wallpaper.SisyphusWallpaperService
 import android.net.Uri
 import android.os.Process
 import android.provider.MediaStore
@@ -134,6 +137,18 @@ object SystemActions {
     fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+
+    fun liveWallpaperIntent(context: Context): Intent {
+        val component = ComponentName(context, SisyphusWallpaperService::class.java)
+        val change = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+            putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component)
+        }
+        return if (change.resolveActivity(context.packageManager) != null) {
+            change
+        } else {
+            Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
+        }
     }
 
     fun startActivitySafely(context: Context, intent: Intent): Boolean {
