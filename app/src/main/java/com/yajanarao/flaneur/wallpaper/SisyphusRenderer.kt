@@ -41,7 +41,17 @@ class SisyphusRenderer(
         val sprite = spriteFor(moment.pose, walkFrame)
         val placed = assets.path.placeFrame(moment.progress, width.toFloat(), height.toFloat())
         spriteDest.set(placed.left, placed.top, placed.left + placed.size, placed.top + placed.size)
+        val rotation = if (moment.pose == SisyphusPose.WALK) {
+            assets.path.slopeAngleDegrees(moment.progress, width.toDouble(), height.toDouble()).toFloat()
+        } else {
+            0f
+        }
+        val groundX = placed.left + assets.path.anchor.x.toFloat() * placed.size
+        val groundY = placed.top + assets.path.anchor.y.toFloat() * placed.size
+        canvas.save()
+        canvas.rotate(rotation, groundX, groundY)
         canvas.drawBitmap(sprite, null, spriteDest, spritePaint)
+        canvas.restore()
     }
 
     private fun spriteFor(pose: SisyphusPose, walkFrame: Int): Bitmap = when (pose) {
