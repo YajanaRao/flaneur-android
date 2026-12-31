@@ -28,6 +28,7 @@ class SisyphusWallpaperService : WallpaperService() {
         private val assets = SisyphusAssets(this@SisyphusWallpaperService)
         private val renderer = SisyphusRenderer(assets)
         private var visible = false
+        private var receiverRegistered = false
         private var width = 0
         private var height = 0
         private var lastDrawn: SisyphusMoment? = null
@@ -76,7 +77,7 @@ class SisyphusWallpaperService : WallpaperService() {
         override fun onSurfaceChanged(holder: SurfaceHolder?, format: Int, width: Int, height: Int) {
             this.width = width
             this.height = height
-            if (visible) drawFrame(animate = false)
+            drawFrame(animate = false)
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder?) {
@@ -85,7 +86,7 @@ class SisyphusWallpaperService : WallpaperService() {
         }
 
         override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-            if (visible) drawFrame(animate = false)
+            drawFrame(animate = false)
         }
 
         private fun drawFrame(animate: Boolean) {
@@ -179,6 +180,7 @@ class SisyphusWallpaperService : WallpaperService() {
         }
 
         private fun registerTimeReceiver() {
+            if (receiverRegistered) return
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_CHANGED)
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -190,10 +192,13 @@ class SisyphusWallpaperService : WallpaperService() {
                 filter,
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
+            receiverRegistered = true
         }
 
         private fun unregisterTimeReceiver() {
+            if (!receiverRegistered) return
             runCatching { this@SisyphusWallpaperService.unregisterReceiver(timeReceiver) }
+            receiverRegistered = false
         }
     }
 
