@@ -12,6 +12,7 @@ import android.graphics.Shader
 import com.yajanarao.flaneur.core.FlaneurTheme
 import com.yajanarao.flaneur.core.SisyphusMoment
 import com.yajanarao.flaneur.core.SisyphusPose
+import com.yajanarao.flaneur.core.SisyphusSky
 import com.yajanarao.flaneur.core.placeFrame
 
 class SisyphusRenderer(
@@ -33,7 +34,8 @@ class SisyphusRenderer(
     ) {
         if (width <= 0 || height <= 0) return
         drawSky(canvas, width, height, moment)
-        val ink = theme.palette.text.toInt()
+        val sky = SisyphusSky.colors(moment)
+        val ink = SisyphusSky.silhouette(theme, sky)
         spritePaint.colorFilter = PorterDuffColorFilter(ink, PorterDuff.Mode.SRC_IN)
         hillSrc.set(0, 0, assets.hill.width, assets.hill.height)
         hillDest.set(0, 0, width, height)
@@ -61,51 +63,16 @@ class SisyphusRenderer(
     }
 
     private fun drawSky(canvas: Canvas, width: Int, height: Int, moment: SisyphusMoment) {
-        val colors = skyColors(moment)
+        val colors = SisyphusSky.colors(moment)
         skyPaint.shader = LinearGradient(
             0f,
             0f,
             0f,
             height.toFloat(),
-            colors.first,
-            colors.second,
+            colors.top,
+            colors.horizon,
             Shader.TileMode.CLAMP,
         )
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), skyPaint)
-    }
-
-    companion object {
-        fun skyColors(moment: SisyphusMoment): Pair<Int, Int> {
-            val t = when (moment.pose) {
-                SisyphusPose.SLEEP -> 0.0
-                SisyphusPose.REST -> 1.0
-                SisyphusPose.WALK -> moment.progress
-            }
-            return when {
-                t < 0.18 -> lerpSky(DAWN, DAY, t / 0.18)
-                t < 0.55 -> lerpSky(DAY, DUSK, (t - 0.18) / 0.37)
-                t < 0.82 -> lerpSky(DUSK, NIGHT, (t - 0.55) / 0.27)
-                else -> NIGHT
-            }
-        }
-
-        private val DAWN = 0xFF1B2A4A.toInt() to 0xFFE8A87C.toInt()
-        private val DAY = 0xFF7EB6D9.toInt() to 0xFFF3E6C8.toInt()
-        private val DUSK = 0xFF3D2A4A.toInt() to 0xFFE07A4C.toInt()
-        private val NIGHT = 0xFF07080A.toInt() to 0xFF171A21.toInt()
-
-        private fun lerpSky(from: Pair<Int, Int>, to: Pair<Int, Int>, t: Double): Pair<Int, Int> {
-            val u = t.coerceIn(0.0, 1.0)
-            return lerpColor(from.first, to.first, u) to lerpColor(from.second, to.second, u)
-        }
-
-        private fun lerpColor(from: Int, to: Int, t: Double): Int {
-            fun ch(shift: Int): Int {
-                val a = from shr shift and 0xFF
-                val b = to shr shift and 0xFF
-                return (a + ((b - a) * t)).toInt().coerceIn(0, 255)
-            }
-            return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
-        }
     }
 }
