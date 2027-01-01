@@ -3,6 +3,7 @@ package com.yajanarao.flaneur.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -33,8 +34,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +63,9 @@ import com.yajanarao.flaneur.data.REPOSITORY
 import com.yajanarao.flaneur.data.AppShortcut
 import com.yajanarao.flaneur.data.InstalledApp
 import com.yajanarao.flaneur.data.PermissionStatus
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 private fun FlaneurSheetFrame(
@@ -217,10 +226,15 @@ fun SettingsThemeSheet(
     updates: UpdateViewModel,
     visible: Boolean,
     currentTheme: FlaneurTheme,
+    dayStart: LocalTime,
+    dayEnd: LocalTime,
     quickSlot: QuickSlotTarget,
     installedApps: List<InstalledApp>,
     permissionStatus: PermissionStatus,
     onSelectTheme: (FlaneurTheme) -> Unit,
+    onDayStart: (LocalTime) -> Unit,
+    onDayEnd: (LocalTime) -> Unit,
+    onSetWallpaper: () -> Unit,
     onPinQuickShortcut: (InstalledApp, AppShortcut) -> Unit,
     onResetQuickSlot: () -> Unit,
     onOpenDefaultHome: () -> Unit,
@@ -231,6 +245,8 @@ fun SettingsThemeSheet(
 ) {
     val colors = LocalFlaneurColors.current
     var showShortcutPicker by remember(visible) { mutableStateOf(false) }
+    var pickingDayStart by remember(visible) { mutableStateOf(false) }
+    var pickingDayEnd by remember(visible) { mutableStateOf(false) }
 
     val availableShortcuts = remember(installedApps) {
         installedApps.flatMap { app -> app.shortcuts.map { sc -> app to sc } }
@@ -275,6 +291,11 @@ fun SettingsThemeSheet(
 
             SheetActionButton("Add widget", "›", onClick = onWidgets)
             SheetActionButton("Edit dashboard", "›", onClick = onEditWidgets)
+
+            SectionHeader("TIME OF DAY")
+            SheetActionButton("Day start", formatDayTime(dayStart)) { pickingDayStart = true }
+            SheetActionButton("Day end", formatDayTime(dayEnd)) { pickingDayEnd = true }
+            SheetActionButton("Set time-of-day wallpaper", "›", onClick = onSetWallpaper)
 
             // 1. Theme Selector (2x2)
             SectionHeader("PALETTE")
@@ -498,6 +519,27 @@ fun SettingsThemeSheet(
             Spacer(Modifier.height(2.dp))
         }
     }
+
+    if (pickingDayStart) {
+        DayTimePickerDialog(
+            initial = dayStart,
+            onConfirm = {
+                onDayStart(it)
+                pickingDayStart = false
+            },
+            onDismiss = { pickingDayStart = false },
+        )
+    }
+    if (pickingDayEnd) {
+        DayTimePickerDialog(
+            initial = dayEnd,
+            onConfirm = {
+                onDayEnd(it)
+                pickingDayEnd = false
+            },
+            onDismiss = { pickingDayEnd = false },
+        )
+    }
 }
 
 @Composable
@@ -538,6 +580,40 @@ fun UpdateSheet(updates: UpdateViewModel) {
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayTimePickerDialog(
+    initial: LocalTime,
+    onConfirm: (LocalTime) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = LocalFlaneurColors.current
+    val state = rememberTimePickerState(
+        initialHour = initial.hour,
+        initialMinute = initial.minute,
+        is24Hour = DateFormat.is24HourFormat(context),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { onConfirm(LocalTime.of(state.hour, state.minute)) }) {
+                Text("Set", color = colors.accent)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = colors.muted)
+            }
+        },
+        text = { TimePicker(state = state) },
+        containerColor = colors.surfaceSolid,
+    )
+}
+
+private fun formatDayTime(time: LocalTime): String =
+    time.format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
 
 @Composable
 private fun SectionHeader(title: String) {

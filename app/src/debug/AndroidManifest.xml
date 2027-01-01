@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <receiver
+            android:name=".wallpaper.SisyphusDebugReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="com.yajanarao.flaneur.DEBUG_SET_TIME" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".wallpaper.SisyphusStillReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="com.yajanarao.flaneur.DEBUG_RENDER_STILLS" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

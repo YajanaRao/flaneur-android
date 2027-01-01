@@ -36,6 +36,8 @@ Long-press empty wallpaper space (or search `settings` / `theme`) to switch:
 - **Warm Paper** — daylight `#F6F5F0` canvas with crisp dark ink
 - **Misty Forest** — Flaneur's sage-green dark theme with unified icons
 
+Sisyphus is an optional time-of-day live wallpaper in the same APK. A figure pushes a boulder from the bottom of the hill at day start (06:00 by default) to the summit at day end (23:00). At day end he rests, the boulder rolls back down, and he sleeps beside it until the next day start. The sky shifts from dawn to night. During the light daytime the hill and figure are dark silhouettes; otherwise they take the active theme tint. Long-press empty wallpaper, set **Day start** and **Day end**, then tap **Set time-of-day wallpaper**. You can also pick Sisyphus from Android's live wallpaper list.
+
 ## Build, Test & Install
 
 Requires JDK 17 and Android SDK 35 (`local.properties` sets `sdk.dir`).
@@ -75,3 +77,4 @@ Every permission degrades gracefully and can be granted via 1-tap links in the S
 - **Do Not Disturb Policy Access** — 1-tap `☾ DND` toggle in the quick strip and search.
 - **Usage Access** — recent non-pinned apps in empty search (`UsageStatsManager`).
 - **Contacts** — people search with direct `WA` and `☎` actions.
+- **Sisyphus wallpaper** — optional live wallpaper. Set day start and day end in the Settings sheet, then tap **Set time-of-day wallpaper**.
