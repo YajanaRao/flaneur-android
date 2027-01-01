@@ -15,6 +15,7 @@ import com.yajanarao.flaneur.core.SisyphusFallSprite
 import com.yajanarao.flaneur.core.SisyphusMoment
 import com.yajanarao.flaneur.core.SisyphusPose
 import com.yajanarao.flaneur.core.SisyphusSky
+import com.yajanarao.flaneur.core.figurePose
 import com.yajanarao.flaneur.core.placeFrame
 import kotlin.math.cos
 import kotlin.math.sin
@@ -130,19 +131,28 @@ class SisyphusRenderer(
         mirrored: Boolean,
         rotateToSlope: Boolean,
     ) {
-        val placed = assets.path.placeFrame(progress, width.toFloat(), height.toFloat())
-        spriteDest.set(placed.left, placed.top, placed.left + placed.size, placed.top + placed.size)
-        val rotation = if (rotateToSlope) {
-            assets.path.slopeAngleDegrees(progress, width.toDouble(), height.toDouble()).toFloat()
-        } else {
-            0f
-        }
-        val groundX = placed.left + assets.path.anchor.x.toFloat() * placed.size
-        val groundY = placed.top + assets.path.anchor.y.toFloat() * placed.size
+        val pose = assets.path.figurePose(
+            progress = progress,
+            screenWidth = width.toDouble(),
+            screenHeight = height.toDouble(),
+            mirrored = mirrored,
+            rotateToSlope = rotateToSlope,
+        )
+        spriteDest.set(
+            pose.left.toFloat(),
+            pose.top.toFloat(),
+            (pose.left + pose.size).toFloat(),
+            (pose.top + pose.size).toFloat(),
+        )
+        val groundX = pose.groundX.toFloat()
+        val groundY = pose.groundY.toFloat()
         canvas.save()
         canvas.translate(groundX, groundY)
-        canvas.rotate(rotation)
-        if (mirrored) canvas.scale(-1f, 1f)
+        // Mirror before rotating. Canvas applies the last call first, so scale
+        // is posted after rotate: the sprite is mirrored about the foot, then
+        // rotated by the slope angle. The up vector stays on the slope normal.
+        canvas.rotate(pose.rotationDegrees.toFloat())
+        if (pose.mirrored) canvas.scale(-1f, 1f)
         canvas.translate(-groundX, -groundY)
         canvas.drawBitmap(sprite, null, spriteDest, spritePaint)
         canvas.restore()

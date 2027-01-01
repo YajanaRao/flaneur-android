@@ -7,6 +7,10 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.math.acos
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 class SisyphusFallTest {
 
@@ -163,6 +167,26 @@ class SisyphusFallTest {
     }
 
     @Test
+    fun `mirrored downhill walk keeps the foot on the path and the body perpendicular to the slope`() {
+        for (elapsed in listOf(1_700L, 2_200L, 2_700L, 3_100L, 3_549L)) {
+            val fall = frame(elapsed)
+            assertEquals(SisyphusFallPhase.WALK_DOWN, fall.phase)
+            assertTrue(fall.figureMirrored)
+            assertTrue(fall.figureRotateToSlope)
+            assertFootAndUp(fall)
+        }
+    }
+
+    @Test
+    fun `look-back and slip keep the foot on the path and the body perpendicular to the slope`() {
+        for (elapsed in listOf(1_300L, 1_500L, 3_550L, 3_800L, 4_200L)) {
+            val fall = frame(elapsed)
+            assertTrue(fall.figureRotateToSlope)
+            assertFootAndUp(fall)
+        }
+    }
+
+    @Test
     fun `unplayed night waits at rest while hidden and plays when first shown`() {
         val bounds = 1000L to 2000L
         val memory = SisyphusFallMemory()
@@ -180,4 +204,39 @@ class SisyphusFallTest {
 
     private fun frame(elapsedMs: Long): SisyphusFallFrame =
         SisyphusFall.frame(elapsedMs, path, width, height)
+
+    private fun assertFootAndUp(fall: SisyphusFallFrame) {
+        val pose = path.figurePose(
+            progress = fall.figureProgress,
+            screenWidth = width,
+            screenHeight = height,
+            mirrored = fall.figureMirrored,
+            rotateToSlope = fall.figureRotateToSlope,
+        )
+        val point = path.interpolate(fall.figureProgress)
+        val pathX = point.x * width
+        val pathY = point.y * height
+        val foot = pose.footAnchor()
+        assertEquals(pathX, foot.first, 0.05)
+        assertEquals(pathY, foot.second, 0.05)
+
+        val slope = path.slopeAngleDegrees(fall.figureProgress, width, height)
+        val radians = Math.toRadians(slope)
+        val tangentX = cos(radians)
+        val tangentY = sin(radians)
+        val up = pose.upVector()
+        val upLength = hypot(up.first, up.second).coerceAtLeast(1e-9)
+        val alignment = ((up.first * tangentX + up.second * tangentY) / upLength).coerceIn(-1.0, 1.0)
+        val degreesFromPerpendicular = Math.toDegrees(acos(alignment))
+        val offBy = kotlin.math.abs(degreesFromPerpendicular - 90.0)
+        assertTrue(
+            "up vector ${up.first}, ${up.second} is $offBy deg from perpendicular to slope $slope",
+            offBy <= 2.0,
+        )
+        // Skyward normal for this hill: the body leans with the slope, feet stay planted.
+        val normalX = sin(radians)
+        val normalY = -cos(radians)
+        val normalDot = (up.first * normalX + up.second * normalY) / upLength
+        assertTrue("up vector points into the hill instead of along the slope normal", normalDot > 0.99)
+    }
 }
