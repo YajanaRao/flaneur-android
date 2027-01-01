@@ -1,0 +1,22 @@
+{
+  "pivot": [
+    0.6953,
+    0.7073
+  ],
+  "pivotPx": [
+    178.0,
+    181.08
+  ],
+  "radiusPx": 46.0,
+  "radius": 0.1797,
+  "drawnAngleDeg": 70,
+  "offsetFromFootAnchorPx": [
+    98.0,
+    -46.92
+  ],
+  "groundContactPx": [
+    178.0,
+    228.0
+  ],
+  "note": "Fractions are of the 256 frame. Place the pivot one radius above the path point, measured along the slope normal; rotate the sprite to the slope around the pivot, then add the roll angle. Rolling downhill (to the left) turns the boulder counter-clockwise; roll angle in radians = distance along the path / radius."
+}

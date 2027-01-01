@@ -33,6 +33,15 @@ class PrefsStore(context: Context) {
         prefs.edit().putInt(KEY_DAY_END, time.hour * 60 + time.minute).apply()
     }
 
+    fun getFallPlayedEndEpochMs(): Long? =
+        if (prefs.contains(KEY_FALL_PLAYED_END)) prefs.getLong(KEY_FALL_PLAYED_END, 0L) else null
+
+    fun setFallPlayedEndEpochMs(value: Long?) {
+        prefs.edit().apply {
+            if (value == null) remove(KEY_FALL_PLAYED_END) else putLong(KEY_FALL_PLAYED_END, value)
+        }.apply()
+    }
+
     fun getDebugNowMillis(): Long? =
         if (prefs.contains(KEY_DEBUG_NOW)) prefs.getLong(KEY_DEBUG_NOW, 0L) else null
 
@@ -143,6 +152,7 @@ class PrefsStore(context: Context) {
         private const val KEY_DAY_START = "sisyphus_day_start"
         private const val KEY_DAY_END = "sisyphus_day_end"
         private const val KEY_DEBUG_NOW = "sisyphus_debug_now"
+        private const val KEY_FALL_PLAYED_END = "sisyphus_fall_played_end"
         private const val KEY_PINNED_PACKAGES = "pinned_packages"
         private val DEFAULT_DAY_START_MINUTES = SisyphusDay.DefaultStart.hour * 60 + SisyphusDay.DefaultStart.minute
         private val DEFAULT_DAY_END_MINUTES = SisyphusDay.DefaultEnd.hour * 60 + SisyphusDay.DefaultEnd.minute

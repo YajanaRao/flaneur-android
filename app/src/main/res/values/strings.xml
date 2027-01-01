@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Flaneur</string>
     <string name="sisyphus_wallpaper_label">Sisyphus</string>
-    <string name="sisyphus_wallpaper_description">A figure pushes a boulder up a hill from day start to day end.</string>
+    <string name="sisyphus_wallpaper_description">A figure pushes a boulder up a hill from day start to day end, then the boulder rolls back down.</string>
 </resources>

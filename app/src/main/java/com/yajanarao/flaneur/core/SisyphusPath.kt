@@ -71,6 +71,81 @@ data class SisyphusPath(
         return vertexAngles[index - 1] + (vertexAngles[index] - vertexAngles[index - 1]) * local
     }
 
+    fun lengthPx(surfaceWidth: Double, surfaceHeight: Double): Double {
+        if (points.size < 2) return 0.0
+        var total = 0.0
+        for (i in 1 until points.size) {
+            total += pixelDistance(points[i - 1], points[i], surfaceWidth, surfaceHeight)
+        }
+        return total
+    }
+
+    fun pointAtDistanceFromStartPx(
+        distanceFromStartPx: Double,
+        surfaceWidth: Double,
+        surfaceHeight: Double,
+    ): NormPoint {
+        if (points.isEmpty()) return NormPoint(0.5, 0.8)
+        if (points.size == 1 || surfaceWidth <= 0.0 || surfaceHeight <= 0.0) return points.first()
+        if (distanceFromStartPx <= 0.0) {
+            if (distanceFromStartPx == 0.0) return points.first()
+            val start = points[0]
+            val next = points[1]
+            val dx = (next.x - start.x) * surfaceWidth
+            val dy = (next.y - start.y) * surfaceHeight
+            val segment = hypot(dx, dy).coerceAtLeast(1e-9)
+            val extra = -distanceFromStartPx
+            return NormPoint(
+                x = start.x - (dx / segment) * extra / surfaceWidth,
+                y = start.y - (dy / segment) * extra / surfaceHeight,
+            )
+        }
+        val lengths = DoubleArray(points.size)
+        for (i in 1 until points.size) {
+            lengths[i] = lengths[i - 1] + pixelDistance(points[i - 1], points[i], surfaceWidth, surfaceHeight)
+        }
+        val total = lengths.last()
+        if (distanceFromStartPx >= total) {
+            if (distanceFromStartPx == total) return points.last()
+            val start = points[points.lastIndex - 1]
+            val end = points.last()
+            val dx = (end.x - start.x) * surfaceWidth
+            val dy = (end.y - start.y) * surfaceHeight
+            val segment = hypot(dx, dy).coerceAtLeast(1e-9)
+            val extra = distanceFromStartPx - total
+            return NormPoint(
+                x = end.x + (dx / segment) * extra / surfaceWidth,
+                y = end.y + (dy / segment) * extra / surfaceHeight,
+            )
+        }
+        var index = 1
+        while (index < lengths.size && lengths[index] < distanceFromStartPx) index++
+        val start = points[index - 1]
+        val end = points[index]
+        val segment = (lengths[index] - lengths[index - 1]).coerceAtLeast(1e-9)
+        val local = ((distanceFromStartPx - lengths[index - 1]) / segment).coerceIn(0.0, 1.0)
+        return NormPoint(
+            x = start.x + (end.x - start.x) * local,
+            y = start.y + (end.y - start.y) * local,
+        )
+    }
+
+    fun progressAtDistanceFromStartPx(
+        distanceFromStartPx: Double,
+        surfaceWidth: Double,
+        surfaceHeight: Double,
+    ): Double {
+        val total = lengthPx(surfaceWidth, surfaceHeight).coerceAtLeast(1e-9)
+        return (distanceFromStartPx / total).coerceIn(0.0, 1.0)
+    }
+
+    private fun pixelDistance(
+        a: NormPoint,
+        b: NormPoint,
+        surfaceWidth: Double,
+        surfaceHeight: Double,
+    ): Double = hypot((b.x - a.x) * surfaceWidth, (b.y - a.y) * surfaceHeight)
+
     private fun segmentAngleDegrees(
         start: NormPoint,
         end: NormPoint,

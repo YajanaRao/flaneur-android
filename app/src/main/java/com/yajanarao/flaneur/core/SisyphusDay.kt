@@ -70,4 +70,51 @@ object SisyphusDay {
 
     fun atLocal(date: LocalDate, time: LocalTime, zone: ZoneId): ZonedDateTime =
         ZonedDateTime.of(date, time, zone)
+
+    fun nightBounds(
+        now: Instant,
+        zone: ZoneId,
+        dayStart: LocalTime = DefaultStart,
+        dayEnd: LocalTime = DefaultEnd,
+    ): Pair<Instant, Instant>? {
+        val zonedNow = now.atZone(zone)
+        val (start, end) = climbWindow(zonedNow, dayStart, dayEnd)
+        val startInstant = start.toInstant()
+        val endInstant = end.toInstant()
+        if (!now.isBefore(startInstant) && now.isBefore(endInstant)) return null
+        if (!now.isBefore(endInstant)) {
+            val nextStart = nextDayStart(zonedNow, dayStart, dayEnd)
+            return endInstant to nextStart.toInstant()
+        }
+        val previousEnd = previousDayEnd(zonedNow, dayStart, dayEnd)
+        return previousEnd.toInstant() to startInstant
+    }
+
+    private fun nextDayStart(
+        now: ZonedDateTime,
+        dayStart: LocalTime,
+        dayEnd: LocalTime,
+    ): ZonedDateTime {
+        val date = now.toLocalDate()
+        val zone = now.zone
+        return if (dayEnd.isAfter(dayStart) || !now.toLocalTime().isBefore(dayStart)) {
+            atLocal(date.plusDays(1), dayStart, zone)
+        } else {
+            atLocal(date, dayStart, zone)
+        }
+    }
+
+    private fun previousDayEnd(
+        now: ZonedDateTime,
+        dayStart: LocalTime,
+        dayEnd: LocalTime,
+    ): ZonedDateTime {
+        val date = now.toLocalDate()
+        val zone = now.zone
+        return if (dayEnd.isAfter(dayStart)) {
+            atLocal(date.minusDays(1), dayEnd, zone)
+        } else {
+            atLocal(date, dayEnd, zone)
+        }
+    }
 }
